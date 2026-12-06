@@ -1,0 +1,62 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["0.8", "0.10", "4.9", "6.17", "8.17", "10.20", "12.17", "14.2", "20"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Save modern npm transport
+        run: |
+          echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "MODERN_NPM=$(readlink -f "$(command -v npm)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Use modern TLS for Node 0.8 npm
+        if: matrix.node == '0.8'
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-shim"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$MODERN_NODE" "$MODERN_NPM" > "$RUNNER_TEMP/npm-shim/npm"
+          chmod +x "$RUNNER_TEMP/npm-shim/npm"
+          echo "$RUNNER_TEMP/npm-shim" >> "$GITHUB_PATH"
+      - name: Set up legacy test dependencies
+        run: |
+          version="${{ matrix.node }}"
+          major=${version%%.*}
+          minor=${version#*.}
+          minor=${minor%%.*}
+          if [ "$major" -lt 10 ] && [ "$version" != "0.8" ]; then
+            npm config set shrinkwrap false
+          fi
+          if [ "$major" -lt 8 ]; then
+            npm rm --ignore-scripts --save-dev eslint eslint-plugin-markdown nyc
+          fi
+          if [ "$major" -eq 0 ] && [ "$minor" -lt 10 ]; then
+            npm install --ignore-scripts --save-dev mocha@2.5.3 supertest@1.1.0
+          elif [ "$major" -lt 4 ]; then
+            npm install --ignore-scripts --save-dev mocha@3.5.3 supertest@2.0.0
+          elif [ "$major" -lt 6 ]; then
+            npm install --ignore-scripts --save-dev mocha@5.2.0 supertest@3.4.2
+          elif [ "$major" -lt 8 ]; then
+            npm install --ignore-scripts --save-dev mocha@6.2.2
+          fi
+      - run: npm install --ignore-scripts
+      - name: Run existing tests
+        run: |
+          node --version
+          if [ "${{ matrix.node }}" = "0.8" ]; then
+            node node_modules/mocha/bin/mocha --reporter spec --ui qunit --bail test/*/index.js
+          else
+            npm test
+          fi
