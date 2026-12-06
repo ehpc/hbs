@@ -98,6 +98,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts
+      - run: npm ls glob minimatch katex --all
       - run: npm audit --audit-level=low
   legacy:
     runs-on: ${{ matrix.os }}
