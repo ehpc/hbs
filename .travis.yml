@@ -31,6 +31,5 @@ script:
 after_script:
   - |
     if [ "$TRAVIS_NODE_VERSION" = "22" ] && [ -d coverage/tmp ]; then
-      npm install --no-save --ignore-scripts coveralls@2
       ./node_modules/.bin/c8 report --reporter=text-lcov | ./node_modules/.bin/coveralls
     fi
