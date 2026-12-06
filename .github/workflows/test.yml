@@ -5,13 +5,38 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["0.8", "0.10", "4.9", "6.17", "8.17", "10.20", "12.17", "14.2", "20"]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: npm install --ignore-scripts --no-package-lock
-      - run: npm install --ignore-scripts --no-save --no-package-lock express@4
+          node-version: ${{ matrix.node }}
+      - name: Set up legacy test dependencies
+        run: |
+          version="${{ matrix.node }}"
+          major=${version%%.*}
+          minor=${version#*.}
+          minor=${minor%%.*}
+          if [ "$version" = "0.8" ]; then
+            npm install -g --ignore-scripts npm@1.2.8000
+          fi
+          npm config set shrinkwrap false
+          if [ "$major" -lt 8 ]; then
+            npm rm --ignore-scripts --save-dev eslint eslint-plugin-markdown nyc
+          fi
+          if [ "$major" -eq 0 ] && [ "$minor" -lt 10 ]; then
+            npm install --ignore-scripts --save-dev mocha@2.5.3 supertest@1.1.0
+          elif [ "$major" -lt 4 ]; then
+            npm install --ignore-scripts --save-dev mocha@3.5.3 supertest@2.0.0
+          elif [ "$major" -lt 6 ]; then
+            npm install --ignore-scripts --save-dev mocha@5.2.0 supertest@3.4.2
+          elif [ "$major" -lt 8 ]; then
+            npm install --ignore-scripts --save-dev mocha@6.2.2
+          fi
+      - run: npm install --ignore-scripts
       - run: npm test
