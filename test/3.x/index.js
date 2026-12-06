@@ -27,7 +27,12 @@ before(function (done) {
 
 after(function (done) {
   this.timeout(30000)
-  rimraf(path.join(__dirname, 'node_modules'), done)
+  var dir = path.join(__dirname, 'node_modules')
+  if (typeof rimraf === 'function') {
+    rimraf(dir, done)
+  } else {
+    rimraf.rimraf(dir).then(function () { done() }, done)
+  }
 })
 
 require('./app')

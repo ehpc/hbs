@@ -15,6 +15,15 @@
 npm install hbs
 ```
 
+## Development ##
+
+For development, use Node.js 22.23.5 (or another release supported by the
+development tools) and a modern npm.
+This requirement does not change the supported Node.js versions for consumers.
+Run `npm test`, `npm run lint`, and `npm run test-cov` for tests, linting, and
+HTML and text coverage reports. Legacy Node versions are exercised separately
+with compatible test tools in CI.
+
 ## Use ##
 
 Using *hbs* as the default view engine requires just one line of code in your app setup. This will render `.hbs` files when `res.render` is called.

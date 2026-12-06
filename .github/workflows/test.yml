@@ -2,61 +2,318 @@ name: Test
 on: [push, pull_request]
 permissions:
   contents: read
+env:
+  HBS_TEST_FILES: |
+    /lib/async.js
+    /lib/hbs.js
+    /package.json
+    /test/3.x/app.js
+    /test/3.x/async_helpers.js
+    /test/3.x/index.js
+    /test/3.x/no_layout_app.js
+    /test/3.x/public/stylesheets/style.css
+    /test/3.x/view_engine.js
+    /test/3.x/views/async.hbs
+    /test/3.x/views/blank.hbs
+    /test/3.x/views/error.hbs
+    /test/3.x/views/escape.hbs
+    /test/3.x/views/fake-async.hbs
+    /test/3.x/views/globals.hbs
+    /test/3.x/views/index.hbs
+    /test/3.x/views/index.html
+    /test/3.x/views/layout.hbs
+    /test/3.x/views/layout.html
+    /test/3.x/views/layout_globals.hbs
+    /test/3.x/views/locals.hbs
+    /test/3.x/views/no_layout.hbs
+    /test/3.x/views/partials.hbs
+    /test/3.x/views/partials/partial1.html
+    /test/3.x/views/partials/partial2.html
+    /test/3.x/views/partials/subdir/partial3.html
+    /test/3.x/views/partials/subdir/subsubdir/partial4.html
+    /test/3.x/views/syntax-error.hbs
+    /test/3.x/views_view_engine/blank.html
+    /test/3.x/views_view_engine/layout.html
+    /test/3.x/views_view_engine/no_layout.html
+    /test/4.x/app.js
+    /test/4.x/async_helpers.js
+    /test/4.x/index.js
+    /test/4.x/no_layout_app.js
+    /test/4.x/public/stylesheets/style.css
+    /test/4.x/view_engine.js
+    /test/4.x/views/async-with-params.hbs
+    /test/4.x/views/async.hbs
+    /test/4.x/views/bad_layout.hbs
+    /test/4.x/views/blank.hbs
+    /test/4.x/views/error.hbs
+    /test/4.x/views/escape.hbs
+    /test/4.x/views/fake-async.hbs
+    /test/4.x/views/globals.hbs
+    /test/4.x/views/index.hbs
+    /test/4.x/views/index.html
+    /test/4.x/views/layout.hbs
+    /test/4.x/views/layout.html
+    /test/4.x/views/layout_globals.hbs
+    /test/4.x/views/locals.hbs
+    /test/4.x/views/no_layout.hbs
+    /test/4.x/views/partials.hbs
+    /test/4.x/views/partials/partial1.html
+    /test/4.x/views/partials/partial2.html
+    /test/4.x/views/partials/subdir/partial3.html
+    /test/4.x/views/partials/subdir/subsubdir/partial4.html
+    /test/4.x/views/syntax-error.hbs
+    /test/4.x/views_secondary/secondary.hbs
+    /test/4.x/views_view_engine/blank.html
+    /test/4.x/views_view_engine/layout.html
+    /test/4.x/views_view_engine/no_layout.html
+    /test/fixtures/async-with-params.html
+    /test/fixtures/async.html
+    /test/fixtures/escape.html
+    /test/fixtures/fake-async.html
+    /test/fixtures/globals.html
+    /test/fixtures/index.html
+    /test/fixtures/index_no_layout.html
+    /test/fixtures/locals.html
+    /test/support/legacy-ci.js
+    /test/support/utils.js
 jobs:
-  test:
+  modern:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["0.8", "0.10", "4.9", "6.17", "8.17", "10.20", "12.17", "14.2", "20"]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            ${{ env.HBS_TEST_FILES }}
+            /.gitignore
+            /HISTORY.md
+            /LICENSE
+            /README.md
+            /eslint.config.cjs
+            /examples/extend/app.js
+            /examples/partial/app.js
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Save modern npm transport
+          node-version: 22.23.5
+      - run: npm install --ignore-scripts
+      - run: npm run lint
+      - run: npm run test-cov
+      - run: test -s coverage/index.html
+      - name: Exercise coverage include and exclude discovery
+        run: npx c8 report --all --src lib --reporter=text
+      - name: Exercise coverage upload against an isolated local collector
         run: |
-          echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
-          echo "MODERN_NPM=$(readlink -f "$(command -v npm)")" >> "$GITHUB_ENV"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const http = require('node:http')
+          const os = require('node:os')
+          const path = require('node:path')
+          const { spawn } = require('node:child_process')
+          const root = process.cwd()
+          const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'hbs-coveralls-'))
+          fs.symlinkSync(path.join(root, 'lib'), path.join(fixture, 'lib'), 'dir')
+          fs.writeFileSync(path.join(fixture, '.coveralls.yml'), 'service_name: yaml-fixture\nrepo_token: config-fixture\n')
+          let resolveRequest
+          let rejectRequest
+          const received = new Promise((resolve, reject) => { resolveRequest = resolve; rejectRequest = reject })
+          const server = http.createServer(async (req, res) => {
+            try {
+              assert.equal(req.method, 'POST')
+              assert.equal(req.url, '/api/v1/jobs')
+              const request = new Request('http://127.0.0.1/', {
+                method: 'POST', headers: req.headers, body: req, duplex: 'half'
+              })
+              const data = JSON.parse((await request.formData()).get('json'))
+              assert.equal(data.service_name, 'yaml-fixture')
+              assert.equal(data.repo_token, 'environment-fixture')
+              res.writeHead(200).end('ok')
+              resolveRequest(data)
+            } catch (error) {
+              res.writeHead(500).end()
+              rejectRequest(error)
+            }
+          })
+          function exited(child) {
+            return new Promise((resolve, reject) => {
+              child.on('error', reject)
+              child.on('exit', code => code === 0 ? resolve() : reject(new Error('Coverage command exited ' + code)))
+            })
+          }
+          async function main() {
+            await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+            const c8 = spawn(path.join(root, 'node_modules/.bin/c8'), ['report', '--reporter=text-lcov'], {
+              cwd: root, stdio: ['ignore', 'pipe', 'inherit']
+            })
+            const coveralls = spawn(path.join(root, 'node_modules/.bin/coveralls'), [], {
+              cwd: fixture, stdio: ['pipe', 'ignore', 'inherit'],
+              env: {
+                PATH: process.env.PATH, HOME: fixture,
+                COVERALLS_ENDPOINT: 'http://127.0.0.1:' + server.address().port,
+                COVERALLS_REPO_TOKEN: 'environment-fixture'
+              }
+            })
+            let lcov = ''
+            c8.stdout.on('data', chunk => { lcov += chunk })
+            c8.stdout.pipe(coveralls.stdin)
+            const timeout = setTimeout(() => {
+              c8.kill()
+              coveralls.kill()
+              rejectRequest(new Error('Local coverage upload timed out'))
+            }, 15000)
+            try {
+              const [, , data] = await Promise.all([exited(c8), exited(coveralls), received])
+              const file = data.source_files.find(item => item.name === 'lib/hbs.js')
+              assert.ok(file, 'LCOV did not map lib/hbs.js')
+              assert.ok(file.source === fs.readFileSync(path.join(root, 'lib/hbs.js'), 'utf8'))
+              const record = lcov.split('end_of_record').find(item => /(?:^|\n)SF:lib\/hbs\.js(?:\n|$)/.test(item))
+              assert.ok(record, 'c8 did not report lib/hbs.js')
+              const hit = record.match(/(?:^|\n)DA:(\d+),([1-9]\d*)/)
+              assert.ok(hit, 'c8 reported no executed hbs.js line')
+              assert.equal(file.coverage[Number(hit[1]) - 1], Number(hit[2]))
+            } finally {
+              clearTimeout(timeout)
+              c8.kill()
+              coveralls.kill()
+              server.close()
+            }
+          }
+          main().catch(error => { console.error(error); process.exitCode = 1 })
+          NODE
+      - name: Exercise Markdown math renderer compatibility
+        run: |
+          node --input-type=module <<'NODE'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const root = createRequire(import.meta.url)
+          const markdown = createRequire(root.resolve('@eslint/markdown'))
+          const fromMarkdown = createRequire(markdown.resolve('mdast-util-from-markdown'))
+          const { micromark } = await import(pathToFileURL(fromMarkdown.resolve('micromark')).href)
+          const { math, mathHtml } = await import(pathToFileURL(markdown.resolve('micromark-extension-math')).href)
+          const result = micromark('$x^2$', { extensions: [math()], htmlExtensions: [mathHtml()] })
+          if (!result.includes('katex') || !result.includes('msup')) throw new Error('Math rendering failed')
+          NODE
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ env.HBS_TEST_FILES }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+      - run: npm install --ignore-scripts
+      - name: Exercise Mocha discovery, ignore and watch
+        run: |
+          node <<'NODE'
+          const { spawn, spawnSync } = require('node:child_process')
+          const fs = require('node:fs')
+          const file = 'test/4.x/index.js'
+          const ignored = 'test/ignored-security-fixture.js'
+          fs.writeFileSync(ignored, "suite('ignored')\ntest('must not run', function () { throw new Error('ignore failed') })\n")
+          const control = spawnSync(process.execPath, [
+            'node_modules/mocha/bin/mocha', '--ui', 'qunit', ignored
+          ], { encoding: 'utf8' })
+          if (control.status !== 1 || !(control.stdout + control.stderr).includes('ignore failed')) {
+            console.error('Unignored negative-control fixture did not fail as expected')
+            process.exit(1)
+          }
+          const child = spawn(process.execPath, [
+            'node_modules/mocha/bin/mocha', '--reporter', 'spec', '--ui', 'qunit',
+            '--bail', 'test/*/index.js', ignored, '--ignore', ignored,
+            '--watch', '--watch-files', file
+          ], { stdio: ['ignore', 'pipe', 'inherit'] })
+          let output = ''
+          let touched = false
+          let completed = false
+          const timer = setTimeout(() => {
+            console.error('Mocha did not rerun the tests after a watched file changed')
+            child.kill()
+            process.exitCode = 1
+          }, 120000)
+          child.stdout.on('data', data => {
+            process.stdout.write(data)
+            output += data
+            if (/\d+ failing/.test(output)) {
+              console.error('Mocha reported a failing test')
+              child.kill()
+              process.exitCode = 1
+              return
+            }
+            const runs = (output.match(/\d+ passing/g) || []).length
+            if (runs >= 1 && !touched) {
+              touched = true
+              const now = new Date()
+              fs.utimesSync(file, now, now)
+            } else if (runs >= 2 && !completed) {
+              completed = true
+              clearTimeout(timer)
+              child.kill()
+            }
+          })
+          child.on('exit', () => {
+            clearTimeout(timer)
+            fs.unlinkSync(ignored)
+            if (!completed) process.exitCode = 1
+          })
+          NODE
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+      - run: npm install --ignore-scripts --engine-strict
+      - run: npm ls glob minimatch katex js-yaml --all
+      - run: npm audit --audit-level=low
+  legacy:
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['0.8', '0.10', '4.9', '6.17', '8.17', '10.20', '12.17', '14.2', '20']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ env.HBS_TEST_FILES }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+      - name: Save modern Node on Linux
+        if: runner.os != 'Windows'
+        run: echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Save modern Node on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nodeDir = Split-Path (Get-Command node).Source
+          Copy-Item -Recurse -Force $nodeDir "$env:RUNNER_TEMP\node22"
+          echo "MODERN_NODE=$env:RUNNER_TEMP\node22\node.exe" >> $env:GITHUB_ENV
+      - name: Assemble isolated legacy dependencies
+        run: |
+          "$MODERN_NODE" test/support/legacy-ci.js '${{ matrix.node }}' "$RUNNER_TEMP/legacy"
+          echo "NODE_PATH=$RUNNER_TEMP/legacy/node_modules" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Use modern TLS for Node 0.8 npm
-        if: matrix.node == '0.8'
-        run: |
-          mkdir -p "$RUNNER_TEMP/npm-shim"
-          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$MODERN_NODE" "$MODERN_NPM" > "$RUNNER_TEMP/npm-shim/npm"
-          chmod +x "$RUNNER_TEMP/npm-shim/npm"
-          echo "$RUNNER_TEMP/npm-shim" >> "$GITHUB_PATH"
-      - name: Set up legacy test dependencies
-        run: |
-          version="${{ matrix.node }}"
-          major=${version%%.*}
-          minor=${version#*.}
-          minor=${minor%%.*}
-          if [ "$major" -lt 10 ] && [ "$version" != "0.8" ]; then
-            npm config set shrinkwrap false
-          fi
-          if [ "$major" -lt 8 ]; then
-            npm rm --ignore-scripts --save-dev eslint eslint-plugin-markdown nyc
-          fi
-          if [ "$major" -eq 0 ] && [ "$minor" -lt 10 ]; then
-            npm install --ignore-scripts --save-dev mocha@2.5.3 supertest@1.1.0
-          elif [ "$major" -lt 4 ]; then
-            npm install --ignore-scripts --save-dev mocha@3.5.3 supertest@2.0.0
-          elif [ "$major" -lt 6 ]; then
-            npm install --ignore-scripts --save-dev mocha@5.2.0 supertest@3.4.2
-          elif [ "$major" -lt 8 ]; then
-            npm install --ignore-scripts --save-dev mocha@6.2.2
-          fi
-      - run: npm install --ignore-scripts
-      - name: Run existing tests
+      - name: Use modern npm transport for fixtures
+        run: echo "$RUNNER_TEMP/legacy/npm-shim" >> "$GITHUB_PATH"
+      - name: Run existing tests on selected Node
         run: |
           node --version
-          if [ "${{ matrix.node }}" = "0.8" ]; then
-            node node_modules/mocha/bin/mocha --reporter spec --ui qunit --bail test/*/index.js
-          else
-            npm test
-          fi
+          node "$RUNNER_TEMP/legacy/node_modules/mocha/bin/mocha" --reporter spec --ui qunit --bail test/*/index.js
