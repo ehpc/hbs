@@ -17,7 +17,8 @@ npm install hbs
 
 ## Development ##
 
-The development tools require Node.js 22.13 or later and a modern npm.
+For development, use Node.js 22.23.5 (or another release supported by the
+development tools) and a modern npm.
 This requirement does not change the supported Node.js versions for consumers.
 Run `npm test`, `npm run lint`, and `npm run test-cov` for tests, linting, and
 HTML and text coverage reports. Legacy Node versions are exercised separately

@@ -11,7 +11,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.23.5
       - run: npm install --ignore-scripts
       - run: npm run lint
       - run: npm run test-cov
@@ -39,20 +39,27 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.23.5
       - run: npm install --ignore-scripts
       - name: Exercise Mocha discovery, ignore and watch
         run: |
           node <<'NODE'
-          const { spawn } = require('node:child_process')
+          const { spawn, spawnSync } = require('node:child_process')
           const fs = require('node:fs')
           const file = 'test/4.x/index.js'
           const ignored = 'test/ignored-security-fixture.js'
-          fs.writeFileSync(ignored, 'suite("ignored", function () { test("must not run", function () { throw new Error("ignore failed") }) })\n')
+          fs.writeFileSync(ignored, "suite('ignored')\ntest('must not run', function () { throw new Error('ignore failed') })\n")
+          const control = spawnSync(process.execPath, [
+            'node_modules/mocha/bin/mocha', '--ui', 'qunit', ignored
+          ], { encoding: 'utf8' })
+          if (control.status !== 1 || !(control.stdout + control.stderr).includes('ignore failed')) {
+            console.error('Unignored negative-control fixture did not fail as expected')
+            process.exit(1)
+          }
           const child = spawn(process.execPath, [
             'node_modules/mocha/bin/mocha', '--reporter', 'spec', '--ui', 'qunit',
             '--bail', 'test/*/index.js', ignored, '--ignore', ignored,
-            '--watch', '--watch-files', file, '--watch-ignore', ignored
+            '--watch', '--watch-files', file
           ], { stdio: ['ignore', 'pipe', 'inherit'] })
           let output = ''
           let touched = false
@@ -96,8 +103,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install --ignore-scripts
+          node-version: 22.23.5
+      - run: npm install --ignore-scripts --engine-strict
       - run: npm ls glob minimatch katex --all
       - run: npm audit --audit-level=low
   legacy:
@@ -116,7 +123,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.23.5
       - name: Save modern Node on Linux
         if: runner.os != 'Windows'
         run: echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
