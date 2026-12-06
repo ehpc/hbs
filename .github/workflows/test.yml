@@ -18,6 +18,67 @@ jobs:
       - run: test -s coverage/index.html
       - name: Exercise coverage include and exclude discovery
         run: npx c8 report --all --src lib --reporter=text
+      - name: Exercise Markdown math renderer compatibility
+        run: |
+          node --input-type=module <<'NODE'
+          import { createRequire } from 'node:module'
+          import { pathToFileURL } from 'node:url'
+          const root = createRequire(import.meta.url)
+          const markdown = createRequire(root.resolve('@eslint/markdown'))
+          const fromMarkdown = createRequire(markdown.resolve('mdast-util-from-markdown'))
+          const { micromark } = await import(pathToFileURL(fromMarkdown.resolve('micromark')).href)
+          const { math, mathHtml } = await import(pathToFileURL(markdown.resolve('micromark-extension-math')).href)
+          const result = micromark('$x^2$', { extensions: [math()], htmlExtensions: [mathHtml()] })
+          if (!result.includes('katex') || !result.includes('msup')) throw new Error('Math rendering failed')
+          NODE
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - name: Exercise Mocha discovery, ignore and watch
+        run: |
+          node <<'NODE'
+          const { spawn } = require('node:child_process')
+          const fs = require('node:fs')
+          const file = 'test/4.x/index.js'
+          const child = spawn(process.execPath, [
+            'node_modules/mocha/bin/mocha', '--reporter', 'spec', '--ui', 'qunit',
+            '--bail', 'test/*/index.js', '--ignore', 'test/not-present/**',
+            '--watch', '--watch-files', file, '--watch-ignore', 'test/not-present/**'
+          ], { stdio: ['ignore', 'pipe', 'inherit'] })
+          let output = ''
+          let touched = false
+          let completed = false
+          const timer = setTimeout(() => {
+            console.error('Mocha did not rerun the tests after a watched file changed')
+            child.kill()
+            process.exitCode = 1
+          }, 120000)
+          child.stdout.on('data', data => {
+            process.stdout.write(data)
+            output += data
+            const runs = (output.match(/\d+ passing/g) || []).length
+            if (runs >= 1 && !touched) {
+              touched = true
+              const now = new Date()
+              fs.utimesSync(file, now, now)
+            } else if (runs >= 2 && !completed) {
+              completed = true
+              clearTimeout(timer)
+              child.kill()
+            }
+          })
+          child.on('exit', () => {
+            clearTimeout(timer)
+            if (!completed) process.exitCode = 1
+          })
+          NODE
   audit:
     runs-on: ubuntu-latest
     steps:

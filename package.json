@@ -23,6 +23,11 @@
     "supertest": "7.3.2"
   },
   "overrides": {
+    "@eslint/markdown": {
+      "micromark-extension-math": {
+        "katex": "0.18.2"
+      }
+    },
     "mocha": {
       "glob": "^14.0.6",
       "minimatch": "^11.0.0"
