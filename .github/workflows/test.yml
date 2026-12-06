@@ -52,4 +52,11 @@ jobs:
             npm install --ignore-scripts --save-dev mocha@6.2.2
           fi
       - run: npm install --ignore-scripts
-      - run: npm test
+      - name: Run existing tests
+        run: |
+          node --version
+          if [ "${{ matrix.node }}" = "0.8" ]; then
+            node node_modules/mocha/bin/mocha --reporter spec --ui qunit --bail test/*/index.js
+          else
+            npm test
+          fi
