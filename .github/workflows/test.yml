@@ -15,17 +15,30 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
+          node-version: 20
+      - name: Save modern npm transport
+        run: |
+          echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "MODERN_NPM=$(readlink -f "$(command -v npm)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
           node-version: ${{ matrix.node }}
+      - name: Use modern TLS for Node 0.8 npm
+        if: matrix.node == '0.8'
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-shim"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$MODERN_NODE" "$MODERN_NPM" > "$RUNNER_TEMP/npm-shim/npm"
+          chmod +x "$RUNNER_TEMP/npm-shim/npm"
+          echo "$RUNNER_TEMP/npm-shim" >> "$GITHUB_PATH"
       - name: Set up legacy test dependencies
         run: |
           version="${{ matrix.node }}"
           major=${version%%.*}
           minor=${version#*.}
           minor=${minor%%.*}
-          if [ "$version" = "0.8" ]; then
-            npm install -g --ignore-scripts npm@1.2.8000
+          if [ "$major" -lt 10 ] && [ "$version" != "0.8" ]; then
+            npm config set shrinkwrap false
           fi
-          npm config set shrinkwrap false
           if [ "$major" -lt 8 ]; then
             npm rm --ignore-scripts --save-dev eslint eslint-plugin-markdown nyc
           fi
