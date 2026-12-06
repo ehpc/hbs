@@ -47,10 +47,12 @@ jobs:
           const { spawn } = require('node:child_process')
           const fs = require('node:fs')
           const file = 'test/4.x/index.js'
+          const ignored = 'test/ignored-security-fixture.js'
+          fs.writeFileSync(ignored, 'suite("ignored", function () { test("must not run", function () { throw new Error("ignore failed") }) })\n')
           const child = spawn(process.execPath, [
             'node_modules/mocha/bin/mocha', '--reporter', 'spec', '--ui', 'qunit',
-            '--bail', 'test/*/index.js', '--ignore', 'test/not-present/**',
-            '--watch', '--watch-files', file, '--watch-ignore', 'test/not-present/**'
+            '--bail', 'test/*/index.js', ignored, '--ignore', ignored,
+            '--watch', '--watch-files', file, '--watch-ignore', ignored
           ], { stdio: ['ignore', 'pipe', 'inherit'] })
           let output = ''
           let touched = false
@@ -63,6 +65,12 @@ jobs:
           child.stdout.on('data', data => {
             process.stdout.write(data)
             output += data
+            if (/\d+ failing/.test(output)) {
+              console.error('Mocha reported a failing test')
+              child.kill()
+              process.exitCode = 1
+              return
+            }
             const runs = (output.match(/\d+ passing/g) || []).length
             if (runs >= 1 && !touched) {
               touched = true
@@ -76,6 +84,7 @@ jobs:
           })
           child.on('exit', () => {
             clearTimeout(timer)
+            fs.unlinkSync(ignored)
             if (!completed) process.exitCode = 1
           })
           NODE
