@@ -13,12 +13,12 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts --no-package-lock
+      - run: npm audit --audit-level=low
       - run: npm run lint
       - run: npm run test-cov
       - run: test -s coverage/index.html
       - name: Exercise coverage include and exclude discovery
         run: npx c8 report --all --src lib --reporter=text
-      - run: npm audit --audit-level=low
   legacy:
     runs-on: ubuntu-latest
     strategy:

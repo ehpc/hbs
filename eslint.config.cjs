@@ -1,6 +1,6 @@
 'use strict'
 
-const markdown = require('@eslint/markdown')
+const markdown = require('@eslint/markdown').default
 const globals = require('globals')
 
 module.exports = [
