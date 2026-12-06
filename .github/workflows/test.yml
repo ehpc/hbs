@@ -3,60 +3,67 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
+  modern:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["0.8", "0.10", "4.9", "6.17", "8.17", "10.20", "12.17", "14.2", "20"]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Save modern npm transport
+          node-version: 22
+      - run: npm install --ignore-scripts --no-package-lock
+      - run: npm run lint
+      - run: npm run test-cov
+      - run: test -s coverage/index.html
+      - name: Exercise coverage include and exclude discovery
+        run: npx c8 report --all --src lib --reporter=text
+      - run: npm audit --audit-level=low
+  legacy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['0.8', '0.10', '4.9', '6.17', '8.17', '10.20', '12.17', '14.2', '20']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assemble isolated legacy dependencies
         run: |
           echo "MODERN_NODE=$(command -v node)" >> "$GITHUB_ENV"
           echo "MODERN_NPM=$(readlink -f "$(command -v npm)")" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - name: Use modern TLS for Node 0.8 npm
-        if: matrix.node == '0.8'
-        run: |
-          mkdir -p "$RUNNER_TEMP/npm-shim"
-          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$MODERN_NODE" "$MODERN_NPM" > "$RUNNER_TEMP/npm-shim/npm"
-          chmod +x "$RUNNER_TEMP/npm-shim/npm"
-          echo "$RUNNER_TEMP/npm-shim" >> "$GITHUB_PATH"
-      - name: Set up legacy test dependencies
-        run: |
-          version="${{ matrix.node }}"
+          npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+          version='${{ matrix.node }}'
           major=${version%%.*}
           minor=${version#*.}
           minor=${minor%%.*}
-          if [ "$major" -lt 10 ] && [ "$version" != "0.8" ]; then
-            npm config set shrinkwrap false
-          fi
-          if [ "$major" -lt 8 ]; then
-            npm rm --ignore-scripts --save-dev eslint eslint-plugin-markdown nyc
-          fi
           if [ "$major" -eq 0 ] && [ "$minor" -lt 10 ]; then
-            npm install --ignore-scripts --save-dev mocha@2.5.3 supertest@1.1.0
+            mocha=2.5.3; supertest=1.1.0
           elif [ "$major" -lt 4 ]; then
-            npm install --ignore-scripts --save-dev mocha@3.5.3 supertest@2.0.0
+            mocha=3.5.3; supertest=2.0.0
           elif [ "$major" -lt 6 ]; then
-            npm install --ignore-scripts --save-dev mocha@5.2.0 supertest@3.4.2
+            mocha=5.2.0; supertest=3.4.2
           elif [ "$major" -lt 8 ]; then
-            npm install --ignore-scripts --save-dev mocha@6.2.2
+            mocha=6.2.2; supertest=4.0.2
+          else
+            mocha=7.2.0; supertest=4.0.2
           fi
-      - run: npm install --ignore-scripts
-      - name: Run existing tests
+          npm install --prefix "$RUNNER_TEMP/legacy" --ignore-scripts --no-package-lock --no-audit --no-fund "mocha@$mocha" "supertest@$supertest" rimraf@2.7.1
+          echo "NODE_PATH=$RUNNER_TEMP/legacy/node_modules" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Use modern npm transport for fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-shim"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@" --ignore-scripts\n' "$MODERN_NODE" "$MODERN_NPM" > "$RUNNER_TEMP/npm-shim/npm"
+          chmod +x "$RUNNER_TEMP/npm-shim/npm"
+          echo "$RUNNER_TEMP/npm-shim" >> "$GITHUB_PATH"
+      - name: Run existing tests on selected Node
         run: |
           node --version
-          if [ "${{ matrix.node }}" = "0.8" ]; then
-            node node_modules/mocha/bin/mocha --reporter spec --ui qunit --bail test/*/index.js
-          else
-            npm test
-          fi
+          node "$RUNNER_TEMP/legacy/node_modules/mocha/bin/mocha" --reporter spec --ui qunit --bail test/*/index.js
