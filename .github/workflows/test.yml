@@ -12,13 +12,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts --no-package-lock
-      - run: npm audit --audit-level=low
+      - run: npm install --ignore-scripts
       - run: npm run lint
       - run: npm run test-cov
       - run: test -s coverage/index.html
       - name: Exercise coverage include and exclude discovery
         run: npx c8 report --all --src lib --reporter=text
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm audit --audit-level=low
   legacy:
     runs-on: ubuntu-latest
     strategy:
